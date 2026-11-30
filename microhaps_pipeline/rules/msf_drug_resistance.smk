@@ -36,6 +36,8 @@ rule merge_drug_resistance_report:
         gene_aa_pos = aa_pos_file,
     output:
         f"{outdir}/malamp/drug_resistance.tsv"
+    params:
+        min_ratio = config.get("min_ratio_drug_resistance", 0.01),
     run:
         import pandas as pd
         variants_ = pd.read_table(input.variant_list, header=None, names=["chrom", "pos0", "pos", "variant_id"])
@@ -51,6 +53,8 @@ rule merge_drug_resistance_report:
                     result.append(".|0")
                 else:
                     res = report_df.query("marker == @col").sort_values("count", ascending=False)
+                    max_count = res["count"].max()
+                    res = res.query("count >= @max_count * @params.min_ratio")
                     aas = ','.join(res['aa'].values)
                     counts = ','.join([str(a) for a in res['count'].values])
                     result.append(f"{aas}|{counts}")
