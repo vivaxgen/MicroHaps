@@ -20,7 +20,7 @@ def init_argparser():
     p = arg_parser("run joint microhaplotype caller")
     p.add_argument("-d", "--mindepth", type=int, default=10)
     p.add_argument("--outdir", default="")
-    p.add_argument("--plate_info", type=str, default=None)
+    p.add_argument("--plate_info", type=str, default="")
     p.add_argument("infile")
     return p
 
@@ -47,7 +47,7 @@ def tab_to_QC(args):
     outdir = pathlib.Path(args.outdir)
     df = pd.read_table(args.infile)
 
-    if args.plate_info is not None:
+    if args.plate_info is not None and args.plate_info != "None" and args.plate_info != "":
         plate_info = pd.read_table(args.plate_info)
         has_plate_info = True
     else:
