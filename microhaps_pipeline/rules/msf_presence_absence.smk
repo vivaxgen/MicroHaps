@@ -1,9 +1,15 @@
+from ngs_pipeline.rules import pkg
 
 presence_absence_bed = get_abspath(config.get("presence_absence_markers"))
 
+presence_absence_output = [f"{outdir}/malamp/presence_absence.tsv"]
+if report_smk := config.get("presence_absence_report", None):
+    include: pkg(report_smk)
+    presence_absence_output.append(f"{outdir}/malamp/presence_absence_report.tsv")
+    
 rule final_presence_absence_report:
     input:
-        f"{outdir}/malamp/presence_absence.tsv"
+        *presence_absence_output
 
 
 rule merge_presence_absence_report:

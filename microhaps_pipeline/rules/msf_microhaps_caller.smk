@@ -81,7 +81,7 @@ if config.get("drugs_resistance_aa_pos", None) is not None:
 presence_absence_output = []
 if config.get("presence_absence_markers", None) is not None:
     include: pkg("msf_presence_absence.smk")
-    presence_absence_output.append(f"{outdir}/malamp/presence_absence.tsv")
+    presence_absence_output.extend(rules.final_presence_absence_report.output)
 
 depths_mapped_plot = [f"{outdir}/depths-mapped.png"]
 if len(Plates) > 1:

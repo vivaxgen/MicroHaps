@@ -133,4 +133,5 @@ drug_resistance_db: configs/refs/pf-m4h/Pfalciparum_drug_resistance_markers_comp
 min_depth_drug_resistance: 10
 
 presence_absence_markers: configs/refs/pf-m4h/presence_absence.bed
+presence_absence_report: helper/species_hrp23_pf_m4h.smk
 # EOF
