@@ -1,4 +1,6 @@
 drugs_resistance_variant_list = get_abspath(config.get("drugs_resistance_variant_list"))
+drugs_resistance_codon_map = drugs_resistance_variant_list.replace(".tsv", "_codon_map.tsv")
+drugs_resistance_per_marker = config.get("drugs_resistance_per_marker", True)
 db_path = get_abspath(config.get("drug_resistance_db"))
 aa_pos_file = get_abspath(config.get("drugs_resistance_aa_pos"))
 gff = get_abspath(config.get("gff_file"))
@@ -32,7 +34,7 @@ rule flag_drug_resistance:
 rule merge_drug_resistance_report:
     input:
         reports = expand(f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.tsv", sample=IDs),
-        variant_list = drugs_resistance_variant_list,
+        codon_map = drugs_resistance_codon_map,
         gene_aa_pos = aa_pos_file,
     output:
         f"{outdir}/malamp/drug_resistance.tsv"
@@ -40,7 +42,7 @@ rule merge_drug_resistance_report:
         min_ratio = config.get("min_ratio_drug_resistance", 0.01),
     run:
         import pandas as pd
-        variants_ = pd.read_table(input.variant_list, header=None, names=["chrom", "pos0", "pos", "variant_id"])
+        variants_ = pd.read_table(input.codon_map)
         genes = pd.read_table(input.gene_aa_pos)
         genes = genes[["gene", "gene_id"]].drop_duplicates()
         columns = ["sample"] + sorted(variants_["variant_id"].unique().tolist(), key=lambda x: (x.split(":")[0], int(x.split(":")[1])))
@@ -94,7 +96,7 @@ rule predict_aa:
         reference = refseq,
         gff = gff,
         pseudohaplotypes =  f"{outdir}/samples/{{sample}}/drugs/haplotype_pseudohaplotypes.tsv",
-        variant_list = drugs_resistance_variant_list
+        codon_map = drugs_resistance_codon_map,
     output:
         protein_predictions = f"{outdir}/samples/{{sample}}/drugs/haplotype_protein_predictions.tsv",
         final_output = f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.tsv"
@@ -102,7 +104,7 @@ rule predict_aa:
         min_support = config.get("min_depth_drug_resistance", 10),
     shell:
         """
-        python {microhaps_basedir}/scripts/predict_aa.py --reference {input.reference} --gff_file {input.gff} --pseudohaplotypes {input.pseudohaplotypes} --variant_list {input.variant_list} --sample {wildcards.sample} --min_support {params.min_support} --protein_predictions {output.protein_predictions} --drug_resistance_report {output.final_output}
+        python {microhaps_basedir}/scripts/predict_aa.py --reference {input.reference} --gff_file {input.gff} --pseudohaplotypes {input.pseudohaplotypes} --codon_map {input.codon_map} --sample {wildcards.sample} --min_support {params.min_support} --protein_predictions {output.protein_predictions} --drug_resistance_report {output.final_output}
         """
 
 rule generate_pseudohaplotype:
@@ -202,11 +204,14 @@ rule generate_variant_list:
     localrule: True
     input:
         aa_pos_file = aa_pos_file,
-        reference = refseq,
         gff = gff,
+        target_bed = target_bed,
     output:
-        drugs_resistance_variant_list
+        variant_list = drugs_resistance_variant_list,
+        codon_map = drugs_resistance_codon_map,
+    params:
+        per_marker = "--per_marker" if drugs_resistance_per_marker else "",
     shell:
         """
-        python {microhaps_basedir}/scripts/aa_to_genomic.py --aa_pos_file {input.aa_pos_file} --reference {input.reference} --gff_file {input.gff} --output {output}
+        python {microhaps_basedir}/scripts/aa_to_genomic.py --aa_pos_file {input.aa_pos_file} --gff_file {input.gff} --target_bed {input.target_bed} --output {output.variant_list} --codon_map {output.codon_map} {params.per_marker}
         """
