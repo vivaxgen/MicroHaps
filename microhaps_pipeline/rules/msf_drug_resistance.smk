@@ -44,7 +44,7 @@ rule compare_summarise_flagged_report:
                 h_call = haplotype.at[index, sample]
                 c_missing, h_missing = strip_note(c_call) == "?", strip_note(h_call) == "?"
                 final = h_call if not h_missing else c_call
-                if strip_note(c_call) == strip_note(h_call):
+                if strip_note(c_call, ["(diff_amplicon)", "(poly)"]) == strip_note(h_call, ["(diff_amplicon)", "(poly)"]):
                     cells.append(final)
                 elif c_missing or h_missing:
                     cells.append(f"{final} [{'codon' if h_missing else 'haplotype'} only]")
