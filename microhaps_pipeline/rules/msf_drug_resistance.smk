@@ -10,8 +10,51 @@ is_long_read = ngs_platform.upper() in ['ONT']
 rule final_drug_resistance_report:
     input:
         f"{outdir}/malamp/drug_resistance.tsv",
-        f"{outdir}/samples/{{sample}}/drugs/drug_resistance_stats.tsv",
+        expand(f"{outdir}/samples/{{sample}}/drugs/drug_resistance_stats.tsv", sample=IDs),
         f"{outdir}/malamp/drug_resistance_flagged.tsv",
+        f"{outdir}/malamp/drug_resistance_haplotype_flagged.tsv",
+        f"{outdir}/malamp/drug_resistance_haplotype.tagged.filtered.tsv",
+        f"{outdir}/malamp/drug_resistance_summary.tsv",
+
+rule compare_summarise_flagged_report:
+    input:
+        flagged_report = f"{outdir}/malamp/drug_resistance_flagged.tsv",
+        haplotype_flagged_report = f"{outdir}/malamp/drug_resistance_haplotype_flagged.tsv",
+    output:
+        summary_report = f"{outdir}/malamp/drug_resistance_summary.tsv",
+    run:
+        import pandas as pd
+        meta_cols = ["Index", "Classification", "Drug", "Gene(s)", "Alterations", "resistant_aa(s)", "ref_aa(s)"]
+        codon = pd.read_table(input.flagged_report, dtype=str).set_index("Index")
+        haplotype = pd.read_table(input.haplotype_flagged_report, dtype=str).set_index("Index")
+        samples = [c for c in codon.columns if c in haplotype.columns and c not in meta_cols]
+        indices = [i for i in codon.index if i in haplotype.index]
+
+        def strip_note(call, note=["(diff_amplicon)"]):
+            for n in note:
+                call = call.replace(n, "")
+            return call
+
+        summary = codon.loc[indices, [c for c in meta_cols if c != "Index"]].copy()
+        n_differ = pd.Series(0, index=indices)
+        for sample in samples:
+            cells = []
+            for index in indices:
+                c_call = codon.at[index, sample]
+                h_call = haplotype.at[index, sample]
+                c_missing, h_missing = strip_note(c_call) == "?", strip_note(h_call) == "?"
+                final = h_call if not h_missing else c_call
+                if strip_note(c_call) == strip_note(h_call):
+                    cells.append(final)
+                elif c_missing or h_missing:
+                    cells.append(f"{final} [{'codon' if h_missing else 'haplotype'} only]")
+                else:
+                    n_differ[index] += 1
+                    cells.append(f"{final} [codon: {c_call}; haplotype: {h_call}]")
+            summary[sample] = cells
+        summary.insert(len(summary.columns) - len(samples), "n_samples_differ", n_differ)
+        summary.reset_index().to_csv(output.summary_report, sep="\t", index=False)
+
 
 rule flag_drug_resistance:
     input:
@@ -29,6 +72,80 @@ rule flag_drug_resistance:
             -d {input.db} -o {output.flagged_report} --min_depth {params.min_depth_drug_resistance} \
             --gff_file {input.gff} --reference {input.reference}
         """
+
+rule flag_drug_resistance_haplotype:
+    input:
+        haplotypes = f"{outdir}/malamp/drug_resistance_haplotype.tagged.filtered.tsv",
+        db = db_path,
+        codon_map = drugs_resistance_codon_map,
+        reference = refseq,
+        gff = gff,
+    output:
+        flagged_report = f"{outdir}/malamp/drug_resistance_haplotype_flagged.tsv",
+    params:
+        min_depth_drug_resistance = config.get("min_depth_drug_resistance", 10),
+        min_ratio = config.get("min_ratio_drug_resistance", 0.01),
+        samples = list(IDs),
+    shell:
+        """
+        python {microhaps_basedir}/scripts/flag_potential_resistance_haplotype.py -i {input.haplotypes} \
+            -d {input.db} -o {output.flagged_report} --min_depth {params.min_depth_drug_resistance} \
+            --min_ratio {params.min_ratio} \
+            --gff_file {input.gff} --reference {input.reference} --codon_map {input.codon_map} \
+            --samples {params.samples}
+        """
+
+rule merge_compatible_drug_resistance_haplotype:
+    input:
+        expand(f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.haplotype.tsv", sample=IDs),
+    output:
+        f"{outdir}/malamp/drug_resistance_haplotype.tagged.filtered.tsv",
+    params:
+        min_depth = config.get("min_depth_drug_resistance", 10),
+        min_ratio = config.get("min_ratio_drug_resistance", 0.01),
+    run:
+        import pandas as pd
+        all_samples_result = []
+        for haplotype_report in input:
+            haplotype_df = pd.read_table(haplotype_report, dtype={"sample": str, "amplicon_name": str,
+                                                                  "marker": str, "codon": str, "aa": str})
+            if haplotype_df.empty:
+                continue
+            sample = haplotype_df["sample"].iloc[0]
+            full_result = []
+            for amplicon in haplotype_df["amplicon_name"].unique():
+                amplicon_df = haplotype_df.query("amplicon_name == @amplicon and not codon.str.contains(r'\\?')")
+                if amplicon_df.empty:
+                    continue  # no read covers any codon of this amplicon (e.g. NTC, dropout)
+                amplicon_df = amplicon_df \
+                    .drop(columns=["sample", "amplicon_name"]) \
+                    .pivot(columns =["marker"], index=["haplotype_idx", "count"], values="aa") \
+                    .fillna("").reset_index(level="count")
+                # order codons by gene and amino acid position, not as strings (":101" < ":72")
+                marker_cols = sorted(amplicon_df.columns.drop("count"),
+                                    key=lambda m: (m.rsplit(":", 1)[0], int(m.rsplit(":", 1)[1])))
+                amplicon_df["full_haplotype"] = amplicon_df[marker_cols].replace("", "-").agg("".join, axis=1)
+                collapsed = amplicon_df.reset_index() \
+                    .groupby(["full_haplotype", *marker_cols], sort=False) \
+                    .agg(count=("count", "sum"),
+                        n_haplotypes=("haplotype_idx", "count")
+                    ) \
+                    .reset_index() \
+                    .sort_values("count", ascending=False)
+                collapsed = collapsed[(collapsed["count"] >= params.min_depth) &
+                                    (collapsed["count"] >= collapsed["count"].max() * params.min_ratio)]
+                collapsed["complete"] = ~collapsed["full_haplotype"].str.contains("-")
+                full_result.append(collapsed[["full_haplotype", "count", "n_haplotypes", *marker_cols, "complete"]].assign(amplicon_name=amplicon))
+            if not full_result:
+                continue
+            full_df = pd.concat(full_result, axis=0).assign(sample=sample)
+            marker_cols = sorted(full_df.columns.drop(["sample", "amplicon_name", "full_haplotype", "count", "n_haplotypes", "complete"]),
+                                key=lambda m: (m.rsplit(":", 1)[0], int(m.rsplit(":", 1)[1])))
+            all_samples_result.append(full_df[["sample", "amplicon_name", "full_haplotype", "complete", "count", "n_haplotypes"] + marker_cols])
+        if all_samples_result:
+            pd.concat(all_samples_result, axis=0).to_csv(output[0], sep="\t", index=False)
+        else:
+            pd.DataFrame(columns=["sample", "amplicon_name", "full_haplotype", "complete", "count", "n_haplotypes"]).to_csv(output[0], sep="\t", index=False)
 
 
 rule merge_drug_resistance_report:
@@ -98,8 +215,9 @@ rule predict_aa:
         pseudohaplotypes =  f"{outdir}/samples/{{sample}}/drugs/haplotype_pseudohaplotypes.tsv",
         codon_map = drugs_resistance_codon_map,
     output:
-        protein_predictions = f"{outdir}/samples/{{sample}}/drugs/haplotype_protein_predictions.tsv",
-        final_output = f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.tsv"
+        protein_predictions = temp(f"{outdir}/samples/{{sample}}/drugs/haplotype_protein_predictions.tsv"),
+        final_output = f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.tsv",
+        haplotype_report = f"{outdir}/samples/{{sample}}/drugs/drug_resistance_report.haplotype.tsv",
     params:
         min_support = config.get("min_depth_drug_resistance", 10),
     shell:

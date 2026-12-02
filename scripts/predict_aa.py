@@ -14,6 +14,8 @@ args = p.parse_args()
 
 PREDICTION_COLUMNS = ["sample", "marker", "region", "haplotype", "count",
                       "ref_codon", "ref_aa", "alt_codon", "alt_aa", "filled_from_ref"]
+HAPLOTYPE_COLUMNS = ["sample", "amplicon_name", "marker", "haplotype_idx", "codon", "aa", "count"]
+MISSING_AA = "?"
 
 
 def extract_codon_haplotypes(codon_map, pseudohaplotypes):
@@ -43,6 +45,24 @@ def extract_codon_haplotypes(codon_map, pseudohaplotypes):
     return counts
 
 
+def haplotype_codon_rows(codon_map, pseudohaplotypes, translate, sample):
+    codons = {}
+    for region, grp in codon_map.groupby("marker", sort=False):
+        per_codon = [(variant_id, list(zip(cgrp["pos"].astype(int), cgrp["hap_idx"].astype(int))))
+                     for variant_id, cgrp in grp.groupby("variant_id", sort=False)]
+        per_codon.sort(key=lambda c: (c[0].rsplit(":", 1)[0], int(c[0].rsplit(":", 1)[1])))
+        codons[region] = per_codon
+    rows = []
+    for haplotype_idx, (region, haplotype, count) in enumerate(
+            zip(pseudohaplotypes["marker"], pseudohaplotypes["haplotype"].astype(str), pseudohaplotypes["count"]), start=1):
+        for variant_id, idxs in codons.get(region, []):
+            bases = tuple((pos, haplotype[i]) for pos, i in idxs)
+            res = translate(variant_id, bases)
+            codon, aa = res.alt_codon, res.alt_aa
+            rows.append({"sample": sample, "amplicon_name": region, "marker": variant_id,
+                         "haplotype_idx": haplotype_idx, "codon": codon, "aa": aa, "count": int(count)})
+    return rows
+
 def predict_aa_change(codon_map, pseudohaplotypes, reference, gff_file, protein_predictions,
     drug_resistance_report, sample, min_support = 5):
     import gff_csq
@@ -56,18 +76,27 @@ def predict_aa_change(codon_map, pseudohaplotypes, reference, gff_file, protein_
 
     ref_lookup = lambda seqid, pos: fasta_file.fetch(seqid, pos-1, pos).upper()
 
-    gene_coords = {}
-    fin_rows = []
-    for (variant_id, region), haps in extract_codon_haplotypes(codon_map_, pseudohaplotypes_).items():
-        gene_id, aa_pos = variant_id.rsplit(":", 1)
-        aa_pos = int(aa_pos)
-        if gene_id not in gene_coords:
-            gene_coords[gene_id] = gff_csq.GeneCoords(gff_, gene_id)
-        for bases, count in haps.items():
-            aa = gene_coords[gene_id].translate_variant(aa_pos, ref_lookup, dict(bases))
+    gene_coords, aa_cache = {}, {}
+    def translate_codon(variant_id, bases):
+        key = (variant_id, bases)
+        if key not in aa_cache:
+            gene_id, aa_pos = variant_id.rsplit(":", 1)
+            if gene_id not in gene_coords:
+                gene_coords[gene_id] = gff_csq.GeneCoords(gff_, gene_id)
+            aa = gene_coords[gene_id].translate_variant(int(aa_pos), ref_lookup, dict(bases))
             if len(aa) != 1:
                 raise ValueError(f"{variant_id} has {len(aa)} predicted amino acids")
-            aa = aa.popitem()[1]
+            aa_cache[key] = aa.popitem()[1]
+        return aa_cache[key]
+
+    haplotype_report = drug_resistance_report.replace(".tsv", ".haplotype.tsv")
+    hap_rows = haplotype_codon_rows(codon_map_, pseudohaplotypes_, translate_codon, sample)
+    pd.DataFrame(hap_rows, columns=HAPLOTYPE_COLUMNS).to_csv(haplotype_report, sep="\t", index=False)
+
+    fin_rows = []
+    for (variant_id, region), haps in extract_codon_haplotypes(codon_map_, pseudohaplotypes_).items():
+        for bases, count in haps.items():
+            aa = translate_codon(variant_id, bases)
             fin_rows.append({
                 "sample": sample,
                 "marker": variant_id,

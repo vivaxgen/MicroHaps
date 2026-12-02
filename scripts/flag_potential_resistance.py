@@ -47,6 +47,12 @@ if __name__ == "__main__":
         sample = i
         results.loc[:, sample] = "?"
         for db_i, db_row in results.iterrows():
+            """
+            - if no call for interested_aa
+            + if all calls for interested_aa are the interested_var
+            -/+ if some calls for interested_aa are the interested_var
+            ? if no calls
+            """
             cell = db_row["interested_aa"]
             if not cell in row.index or pd.isna(cell):
                 continue
@@ -89,6 +95,15 @@ if __name__ == "__main__":
         for sample in sample_cols:
             values = group[sample]
             observed = sorted({v.split(" ")[0] for v in values})
+            """
+            handling multi-marker calls
+            - if no call for interested_aa
+            + if all calls for interested_aa are the interested_var
+            -/+ if some calls for interested_aa are the interested_var (both marker) --> need manual resolution
+            +(poly) if markers were combination of + and -/+  --> need manual resolution
+            -(poly) if markers were combination of - and -/+  --> should be able to resolve as -
+            ? if no calls
+            """
             match observed:
                 case _ if "?" in observed:
                     call = "?"

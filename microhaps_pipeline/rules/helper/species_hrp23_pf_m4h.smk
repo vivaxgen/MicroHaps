@@ -47,4 +47,7 @@ rule hrp_species_report:
                 "hrp3": hrp3,
             })
 
-        pd.DataFrame(result_list).to_csv(output[0], index=False, sep="\t")
+        with open(output[0], "w") as fh:
+            header = "# HRP2-1, HRP2-2, HRP2-3 are controls and need to be present to call HRP2 absent. HRP3-1, HRP3-2 are controls and need to be present to call HRP3 absent."
+            fh.write(header + "\n")
+            pd.DataFrame(result_list).to_csv(fh, index=False, sep="\t")

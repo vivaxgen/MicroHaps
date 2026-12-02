@@ -42,8 +42,7 @@ rule all_drug_resistance_lr:
         *depths_mapped_plot,
         f"{outdir}/coverages-mapped.tsv",
         f"{outdir}/depths-mapped.tsv",
-        f"{outdir}/malamp/drug_resistance.tsv",
-        f"{outdir}/malamp/drug_resistance_flagged.tsv",
+        *rules.final_drug_resistance_report.input,
         expand(f"{outdir}/samples/{{sample}}/drugs/drug_resistance_stats.tsv", sample=IDs),
 
 rule mapping_stats:
