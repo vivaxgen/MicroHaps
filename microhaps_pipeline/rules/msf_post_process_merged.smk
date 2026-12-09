@@ -1,23 +1,27 @@
 dada2_bbmapmerge_bbmap = config.get('merge_map') # dada2, bbmap_merge or bbmerge
 
+# {nochim} is either empty (input: seqtab.tsv) or '.nochim' (input: seqtab.nochim.tsv)
+wildcard_constraints:
+    nochim = r"(\.nochim)?"
+
 rule extract_sequences_from_seqtab:
     input:
-        f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab.tsv"
+        f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab{{nochim}}.tsv"
     output:
-        fasta = f"{outdir}/malamp/haplotypes.fasta",
+        fasta = f"{outdir}/malamp/haplotypes{{nochim}}.fasta",
     shell:
         "python {microhaps_basedir}/scripts/seqtab_to_fasta.py --table {input[0]} --output_fasta {output.fasta}"
 
 rule msa_align_haplotype_to_reference:
     threads: 10
     input:
-        fasta = f"{outdir}/malamp/haplotypes.fasta",
-        paf = f"{outdir}/malamp/haplotypes.paf",
+        fasta = f"{outdir}/malamp/haplotypes{{nochim}}.fasta",
+        paf = f"{outdir}/malamp/haplotypes{{nochim}}.paf",
         reference = insertseq_file,
-        seqtab = f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab.tsv",
+        seqtab = f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab{{nochim}}.tsv",
         reference_idx = f"{insertseq_file.removesuffix('.fasta')}.1.bt2",
     output:
-        outHaplotype_rm_ins = f"{outdir}/malamp/outputHaplotypes_rm_ins.tsv",
+        outHaplotype_rm_ins = f"{outdir}/malamp/outputHaplotypes_rm_ins{{nochim}}.tsv",
     params:
         script_dir = f"{microhaps_basedir}/scripts",
         cs_style = "long" if config.get("post_process", "cs_long") == "cs_long" else "short"
@@ -27,6 +31,7 @@ rule msa_align_haplotype_to_reference:
         import sys
 
         sys.path.append(params.script_dir)
+        nochim = wildcards.nochim
         import seq_utils
 
         paf_df = seq_utils.parse_paf_file(input.paf)
@@ -46,12 +51,12 @@ rule msa_align_haplotype_to_reference:
             if len(need_to_rc) > 0:
                 for n in need_to_rc:
                     haplotype_seqs[n] = seq_utils.reverse_complement(haplotype_seqs[n])
-            seq_utils.write_fasta(haplotype_seqs, f"{outdir}/malamp/{marker}_haplotypes.fasta")
-            seq_utils.write_fasta({marker: reference_seq[marker]}, f"{outdir}/malamp/{marker}_reference.fasta")
-            reference_fasta.append(f"{outdir}/malamp/{marker}_reference.fasta")
-            query_fasta.append(f"{outdir}/malamp/{marker}_haplotypes.fasta")
-            output_fasta.append(f"{outdir}/malamp/{marker}_aligned.fasta")
-            log_file.append(f"{outdir}/logs/mafft/{marker}_mafft.log")
+            seq_utils.write_fasta(haplotype_seqs, f"{outdir}/malamp/{marker}_haplotypes{nochim}.fasta")
+            seq_utils.write_fasta({marker: reference_seq[marker]}, f"{outdir}/malamp/{marker}_reference{nochim}.fasta")
+            reference_fasta.append(f"{outdir}/malamp/{marker}_reference{nochim}.fasta")
+            query_fasta.append(f"{outdir}/malamp/{marker}_haplotypes{nochim}.fasta")
+            output_fasta.append(f"{outdir}/malamp/{marker}_aligned{nochim}.fasta")
+            log_file.append(f"{outdir}/logs/mafft/{marker}{nochim}_mafft.log")
 
         shell(f"mkdir -p {outdir}/logs/mafft")
         marker_per_mafft = 2
@@ -70,12 +75,12 @@ rule msa_align_haplotype_to_reference:
         if not all([res == 1 for res in result]):
             raise Exception("Error in aligning some markers, please check previous logs")
 
-        joined_fasta = f"{outdir}/malamp/haplotypes_rm_ins_aligned.fasta"
-        no_ins_paf = f"{outdir}/malamp/haplotypes_rm_ins.paf"
+        joined_fasta = f"{outdir}/malamp/haplotypes_rm_ins_aligned{nochim}.fasta"
+        no_ins_paf = f"{outdir}/malamp/haplotypes_rm_ins{nochim}.paf"
         shell(f"cat {' '.join(output_fasta)} > {joined_fasta}")
 
-        output_sam = f"{outdir}/malamp/out.sam"
-        shell(f"bowtie2 -f --end-to-end -x {input.reference.removesuffix('.fasta')} -U {joined_fasta} --mp 1,0 --np 0 --rdg 2,1 --sam-opt-config 'md' -S {output_sam} 2> {outdir}/logs/align_haplotypes_to_insertseq.log")
+        output_sam = f"{outdir}/malamp/out{nochim}.sam"
+        shell(f"bowtie2 -f --end-to-end -x {input.reference.removesuffix('.fasta')} -U {joined_fasta} --mp 1,0 --np 0 --rdg 2,1 --sam-opt-config 'md' -S {output_sam} 2> {outdir}/logs/align_haplotypes_to_insertseq{nochim}.log")
 
         
 
@@ -157,9 +162,9 @@ rule msa_align_haplotype_to_reference:
 rule align_haplotypes_to_reference:
     threads: 1
     input:
-        fasta = f"{outdir}/malamp/haplotypes.fasta",
+        fasta = f"{outdir}/malamp/haplotypes{{nochim}}.fasta",
     output:
-        paf = f"{outdir}/malamp/haplotypes.paf",
+        paf = f"{outdir}/malamp/haplotypes{{nochim}}.paf",
     params:
         reference = insertseq_file,
         minimap_params = config.get('minimap2_params', ''),
@@ -170,11 +175,11 @@ rule align_haplotypes_to_reference:
 rule post_process_haplotype:
     threads: 1
     input:
-        fasta = f"{outdir}/malamp/haplotypes.fasta",
-        paf = f"{outdir}/malamp/haplotypes.paf",
-        seqtab = f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab.tsv",
+        fasta = f"{outdir}/malamp/haplotypes{{nochim}}.fasta",
+        paf = f"{outdir}/malamp/haplotypes{{nochim}}.paf",
+        seqtab = f"{outdir}/malamp/{dada2_bbmapmerge_bbmap}/seqtab{{nochim}}.tsv",
     output:
-        output_table = f"{outdir}/malamp/outputHaplotypes.tsv",
+        output_table = f"{outdir}/malamp/outputHaplotypes{{nochim}}.tsv",
     shell:
         "python {microhaps_basedir}/scripts/post_process_dada2.py"
         " --paf {input.paf}"

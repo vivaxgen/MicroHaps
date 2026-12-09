@@ -86,6 +86,9 @@ depths_mapped_plot = [f"{outdir}/depths-mapped.png"]
 if len(Plates) > 1:
     depths_mapped_plot += [f"{outdir}/depths-mapped_{plate}.png" for plate in Plates]
 
+haplotype_output = [f"{outdir}/malamp/outputHaplotypes.tsv", f"{outdir}/malamp/outputHaplotypes_rm_ins.tsv",
+    f"{outdir}/malamp/outputHaplotypes.nochim.tsv", f"{outdir}/malamp/outputHaplotypes_rm_ins.nochim.tsv"]
+
 rule all_microhaps:
     input:
         f"{outdir}/stats.tsv",
@@ -94,7 +97,7 @@ rule all_microhaps:
         f"{outdir}/depths-mapped.tsv",
         f"{outdir}/.__discovery__",
         merging_output,
-        *([f"{outdir}/malamp/outputHaplotypes.tsv", f"{outdir}/malamp/outputHaplotypes_rm_ins.tsv"] if new_postprocess != "old" else [f"{outdir}/malamp/outputCIGAR.tsv"]),
+        *(haplotype_output if new_postprocess != "old" else [f"{outdir}/malamp/outputCIGAR.tsv"]),
         f"{outdir}/malamp/depths-microhaps.png",
         f"{outdir}/malamp/depth-ratio-markers.png",
         *drug_resistance_output,

@@ -30,7 +30,8 @@ rule run_dada2R:
     input:
         meta = f"{outdir}/malamp/meta",
     output:
-        f"{outdir}/malamp/dada2/seqtab.tsv"
+        f"{outdir}/malamp/dada2/seqtab.tsv",
+        f"{outdir}/malamp/fastp_dada2/seqtab.nochim.tsv",
     params:
         dir = f"{outdir}/malamp/dada2",
         output_filename = "seqtab.tsv",
@@ -51,6 +52,7 @@ rule run_dada2R:
         """
         Rscript {microhaps_basedir}/scripts/runDADA2.R  \
             --path_to_meta {input.meta} \
+            --bimera \
             --class {params._class} \
             --dir {params.dir} \
             --output_filename {params.output_filename} \

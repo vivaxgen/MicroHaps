@@ -38,7 +38,8 @@ rule run_dada2R_denoise:
     input:
         meta = f"{outdir}/malamp/meta_denoise",
     output:
-        f"{outdir}/malamp/fastp_dada2/seqtab.tsv"
+        f"{outdir}/malamp/fastp_dada2/seqtab.tsv",
+        f"{outdir}/malamp/fastp_dada2/seqtab.nochim.tsv",
     params:
         dir = f"{outdir}/malamp/fastp_dada2",
         output_filename = "seqtab.tsv",
