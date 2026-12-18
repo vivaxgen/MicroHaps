@@ -11,6 +11,7 @@ microhaps_basedir = os.environ['MICROHAPS_BASEDIR']
 # resetting parameters from ngs-pipeline
 deduplicate = False
 keep_paired_bam = True
+keep_mapped_bam = False
 keep_final_bam = True
 
 
